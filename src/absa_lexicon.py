@@ -10,6 +10,9 @@ Do not put FastAPI code in this file -- keep the API layer in api.py.
 """
 
 from dataclasses import dataclass
+
+from spacy.lang.lex_attrs import lower
+from spacy.tokens import Token
 from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
 
 import spacy
@@ -18,9 +21,30 @@ nlp = spacy.load("en_core_web_sm")
 
 lexicon = SentimentIntensityAnalyzer().lexicon
 
+CUSTOM = {"spacious": 2, "unhelpful": -2}
+
+TESTS = ["The view was stunning.", "The pizza was great.",  "The hotel room was spacious but the view was not so stunning.", "Customer support was unhelpful and rude."]
+
+
 # TODO: bring in NEGATION_WORDS / INTENSIFIERS from the exploration notebook
 # (copy them here as constants, or factor them into a shared module)
 
+def find_child(token, dep_names: set[str]) -> Token | None:
+    for c in token.children:
+        if c.dep_ in dep_names:
+            return c
+
+    return None
+
+def has_children(token: Token, more_than: int =0) -> bool:
+    return sum(1 for x in token.children) > more_than
+
+def score_word(opinion):
+    word = lower(opinion)
+    score = lexicon.get(word) or CUSTOM.get(word)
+    if score is None:
+        return score
+    return score / 4
 
 @dataclass
 class AspectSentiment:
@@ -31,6 +55,29 @@ class AspectSentiment:
     evidence: str
     evidence_span: tuple[int, int]       # MANDATORY -- (start_char, end_char)
 
+def make_record(aspect, opinion, is_negated):
+    score = score_word(opinion.text)
+    if score is None:
+        return None
+    if is_negated:
+        score = score * -0.74
+    score = max(-1.0, min(1.0, score))
+
+    if score > 0.1:
+        label = 'positive'
+    elif score < -0.1:
+        label = 'negative'
+    else:
+        label = 'neutral'
+
+    return AspectSentiment(
+        aspect=aspect.text,
+        aspect_span=(aspect.start_char, aspect.end_char),
+        sentiment=label,
+        sentiment_degree=score,
+        evidence=opinion.text,
+        evidence_span=(opinion.idx, opinion.idx + len(opinion)),
+    )
 
 def analyze(text: str) -> list[AspectSentiment]:
     """
@@ -42,6 +89,40 @@ def analyze(text: str) -> list[AspectSentiment]:
     """
     doc = nlp(text)
     results: list[AspectSentiment] = []
+    for token in doc:
+        if has_children(token, more_than=1):
+            nom_subject_token: Token | None = find_child(token, {'nsubj'}) # life
+            adj_complement_token: Token | None = find_child(token, {'acomp'}) # amazing
+
+            if not (nom_subject_token and adj_complement_token):
+                continue
+
+            negation = find_child(token, {'neg'})
+            is_negated = True if negation else False
+
+            compound: Token | None = (
+                find_child(nom_subject_token, {'compound'}) if nom_subject_token else None
+            ) # battery
+            start = compound.i if compound else nom_subject_token.i
+            aspect = doc[start: nom_subject_token.i + 1]
+
+            # first opinion
+            record = make_record(aspect, adj_complement_token, is_negated)
+            if record:
+                results.append(record)
+
+            # second opinion
+            second = find_child(adj_complement_token, {'conj'}) # {is, ...}
+            if second:
+                cc = find_child(adj_complement_token, {'cc'}) # coordinating conjunction
+                has_but = cc is not None and lower(cc.text) == 'but' # but
+                has_own_not = find_child(second, {'neg'}) is not None # but not ...
+                second_negated = has_own_not or (is_negated and not has_but) # but not ... / and not ...
+                record = make_record(aspect, second, second_negated)
+                if record:
+                    results.append(record)
+
+    return results
 
     # TODO 1: find aspect candidates
     #   e.g. doc.noun_chunks, or nouns with dep_ in {"nsubj", "dobj", "attr"}
@@ -66,9 +147,6 @@ def analyze(text: str) -> list[AspectSentiment]:
     # TODO 7: build and append an AspectSentiment record, using
     #   chunk.start_char / chunk.end_char (or token.idx) for the spans --
     #   don't compute offsets by string-searching
-
-    return results
-
 
 if __name__ == "__main__":
     # Quick manual sanity check while you build -- not a substitute for the
