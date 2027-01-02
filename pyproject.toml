@@ -8,6 +8,7 @@ authors = [
 ]
 requires-python = ">=3.14"
 dependencies = [
+    "afinn>=0.1",
     "en-core-web-sm",
     "fastapi>=0.168.5",
     "graphviz>=0.21",
@@ -15,6 +16,7 @@ dependencies = [
     "ipykernel>=7.4.0",
     "pandas>=3.1.2",
     "pandas-stubs~=3.1.2",
+    "pydantic>=2.14.4",
     "scikit-learn>=1.10.0",
     "spacy>=3.8.21",
     "uvicorn>=0.58.0",

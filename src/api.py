@@ -19,8 +19,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
-from absa_lexicon import analyze  # your module from absa_lexicon.py
-from test_data import TEST_DATA    # your module from test_data.py
+from src.absa_lexicon import analyze  # your module from absa_lexicon.py
+from src.test_data import TEST_DATA    # your module from test_data.py
 
 app = FastAPI(title="Lexicon ABSA")
 

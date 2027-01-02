@@ -21,7 +21,7 @@ nlp = spacy.load("en_core_web_sm")
 
 lexicon = SentimentIntensityAnalyzer().lexicon
 
-CUSTOM = {"spacious": 2, "unhelpful": -2}
+CUSTOM = {"spacious": 2, "unhelpful": -2, "forgettable": -2, "okay": 0} # in VADER scale (-4, 4)
 
 TESTS = ["The view was stunning.", "The pizza was great.",  "The hotel room was spacious but the view was not so stunning.", "Customer support was unhelpful and rude."]
 
@@ -41,7 +41,7 @@ def has_children(token: Token, more_than: int =0) -> bool:
 
 def score_word(opinion):
     word = lower(opinion)
-    score = lexicon.get(word) or CUSTOM.get(word)
+    score = CUSTOM.get(word, lexicon.get(word))
     if score is None:
         return score
     return score / 4
@@ -95,6 +95,9 @@ def analyze(text: str) -> list[AspectSentiment]:
             adj_complement_token: Token | None = find_child(token, {'acomp'}) # amazing
 
             if not (nom_subject_token and adj_complement_token):
+                continue
+
+            if nom_subject_token.pos_ == 'PRON': # it
                 continue
 
             negation = find_child(token, {'neg'})
