@@ -58,7 +58,7 @@ def match_aspect(predicted_aspect: str, gold_aspect: str) -> bool:
     return predicted_aspect in gold_aspect or gold_aspect in predicted_aspect
 
 
-def run_evaluation(output_path: str = "evaluation_results.md") -> None:
+def run_evaluation(output_path: str = f"./results/evaluation-{datetime.now().strftime("%d.%m.%Y-%H:%M")}.md") -> None:
     client = TestClient(app)
 
     labels = ["positive", "negative", "neutral"]
