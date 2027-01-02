@@ -1,35 +1,30 @@
 """
-absa_lexicon.py
-
-Your core ABSA implementation. This is the module api.py imports from.
-Everything below is scaffolding -- the actual aspect/opinion linking,
-negation handling, and intensifier scaling are your job (see the
-assignment, sections 3-5).
-
-Do not put FastAPI code in this file -- keep the API layer in api.py.
+Core ABSA implementation. This is the module api.py imports from.
 """
-
-from dataclasses import dataclass
-
-from spacy.lang.lex_attrs import lower
-from spacy.tokens import Token
-from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
-
 import spacy
+from spacy.tokens import Token
+from dataclasses import dataclass
+from spacy.lang.lex_attrs import lower
+from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
 
 nlp = spacy.load("en_core_web_sm")
 
 lexicon = SentimentIntensityAnalyzer().lexicon
 
-CUSTOM = {"spacious": 2, "unhelpful": -2, "forgettable": -2, "okay": 0} # in VADER scale (-4, 4)
+CUSTOM = {
+    "spacious": 2,
+    "unhelpful": -2,
+    "forgettable": -2,
+    "okay": 0
+} # VADER scale (-4, 4)
 
-TESTS = ["The view was stunning.", "The pizza was great.",  "The hotel room was spacious but the view was not so stunning.", "Customer support was unhelpful and rude."]
 
 
 # TODO: bring in NEGATION_WORDS / INTENSIFIERS from the exploration notebook
 # (copy them here as constants, or factor them into a shared module)
 
 def find_child(token, dep_names: set[str]) -> Token | None:
+    """Find the first child of the given token that has matching dep from the `dep_names` set"""
     for c in token.children:
         if c.dep_ in dep_names:
             return c
@@ -37,11 +32,13 @@ def find_child(token, dep_names: set[str]) -> Token | None:
     return None
 
 def has_children(token: Token, more_than: int =0) -> bool:
+    """Return True if the given token has > `more_than` children, otherwise False"""
     return sum(1 for x in token.children) > more_than
 
 def score_word(opinion):
+    """Score a word by custom dict and VADER lexicon dict"""
     word = lower(opinion)
-    score = CUSTOM.get(word, lexicon.get(word))
+    score = CUSTOM.get(word, lexicon.get(word)) # some of VADERs scores are not representative
     if score is None:
         return score
     return score / 4
@@ -79,17 +76,27 @@ def make_record(aspect, opinion, is_negated):
         evidence_span=(opinion.idx, opinion.idx + len(opinion)),
     )
 
+def get_aspect(doc, noun):
+    """Give the span of `compound` token among children of the given token"""
+    compound = find_child(noun, {'compound'})
+    start = compound.i if compound else noun.i
+    return doc[start : noun.i + 1]
+
 def analyze(text: str) -> list[AspectSentiment]:
     """
     Extract aspect-sentiment pairs from `text`.
-
-    Returns a list of AspectSentiment records. See the assignment
-    (section 6) for exactly what each field means and how
-    sentiment_degree should be computed.
+    Returns a list of AspectSentiment records.
     """
     doc = nlp(text)
     results: list[AspectSentiment] = []
     for token in doc:
+        # "loved the design"
+        obj = find_child(token, {'dobj'}) # design
+        if token.pos_ == 'VERB' and obj and obj.pos_ != 'PRON':
+            is_negated = find_child(token, {'neg'}) is not None
+            record = make_record(get_aspect(doc, obj), token, is_negated)
+            if record:
+                results.append(record)
         if has_children(token, more_than=1):
             nom_subject_token: Token | None = find_child(token, {'nsubj'}) # life
             adj_complement_token: Token | None = find_child(token, {'acomp'}) # amazing
@@ -103,11 +110,7 @@ def analyze(text: str) -> list[AspectSentiment]:
             negation = find_child(token, {'neg'})
             is_negated = True if negation else False
 
-            compound: Token | None = (
-                find_child(nom_subject_token, {'compound'}) if nom_subject_token else None
-            ) # battery
-            start = compound.i if compound else nom_subject_token.i
-            aspect = doc[start: nom_subject_token.i + 1]
+            aspect = get_aspect(doc, nom_subject_token)
 
             # first opinion
             record = make_record(aspect, adj_complement_token, is_negated)
@@ -127,19 +130,6 @@ def analyze(text: str) -> list[AspectSentiment]:
 
     return results
 
-    # TODO 1: find aspect candidates
-    #   e.g. doc.noun_chunks, or nouns with dep_ in {"nsubj", "dobj", "attr"}
-
-    # TODO 2: for each aspect, walk the dependency tree to find the linked
-    #   opinion word(s) -- amod, acomp (via copula), conj, etc.
-
-    # TODO 3: look up a base sentiment score for the opinion word/phrase in
-    #   your lexicon (+ CUSTOM_LEXICON if you're using one)
-
-    # TODO 4: check for negation in the opinion word's subtree/neighbourhood
-    #   (token.dep_ == "neg", or NEGATION_WORDS within a small window) and
-    #   flip the sign of the score if found
-
     # TODO 5: check for intensifiers/downtoners near the opinion word and
     #   scale the score accordingly
 
@@ -147,13 +137,14 @@ def analyze(text: str) -> list[AspectSentiment]:
     #   and derive the discrete sentiment label from its sign/magnitude
     #   (small neutral band around zero, e.g. -0.1 <= degree <= 0.1)
 
-    # TODO 7: build and append an AspectSentiment record, using
-    #   chunk.start_char / chunk.end_char (or token.idx) for the spans --
-    #   don't compute offsets by string-searching
 
 if __name__ == "__main__":
-    # Quick manual sanity check while you build -- not a substitute for the
-    # real evaluation, which happens through the API in api.py.
-    sample = "The battery life is amazing but the screen is not great."
-    for result in analyze(sample):
-        print(result)
+    SMOKE_TESTS = [
+        "The view was stunning.",
+        "The pizza was great.",
+        "The hotel room was spacious but the view was not so stunning.",
+        "Customer support was unhelpful and rude."
+    ]
+    for test in SMOKE_TESTS:
+        for result in analyze(test):
+            print(result)
